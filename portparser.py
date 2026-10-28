@@ -1,8 +1,8 @@
 import socket, argparse, json, sys, ipaddress
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import struct
 import errno
-
+import threading
 
 def parse_args():
     parser = argparse.ArgumentParser()
@@ -19,7 +19,6 @@ def parse_args():
     parser.add_argument("--timeout", type=float, default=1.0)
 
     return parser.parse_args()
-
 
 
 def resolve_targets(target):
@@ -55,9 +54,9 @@ def parse_ports(spec :str ) -> list[int]:
             ports.append(int(part))
     return ports
 
-def connect_scan(ip, port, timeout): 
+def connect_scan(ip, port): 
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.settimeout(timeout)
+    #sock.settimeout(timeout)
     result = sock.connect_ex((ip,port))
     sock.close()
 
@@ -70,12 +69,31 @@ def connect_scan(ip, port, timeout):
 
 def main():
     args = parse_args()
+    if args.threads < 1:
+        raise SystemExit("Threads must be at least 1")
+
+    if args.timeout <= 0:
+        raise SystemExit("timeout must be >= 0")
+
     targets = resolve_targets(args.target)
     ports = parse_ports(args.ports)
 
+    with ThreadPoolExecutor(max_workers=args.threads) as executor:
+        futures = [
+            executor.submit(connect_scan, ip, port, args.timeout)
+            for ip in targets
+            for port in targets
+        ]
+        for future in as_completed(futures):
+            ip, port, state = future.result()
+            print(ip, port, state)
+
+
+
     for ip in targets:
         for port in ports:
-            state = connect_scan(ip, port, args.timeout)
+            t = threading.Thread(target=connect_scan(ip,port))
+            state = connect_scan(ip, port)
             print(ip, port, state)
 
             
